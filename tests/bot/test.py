@@ -1571,6 +1571,60 @@ ev = cron(BASE2); check('no Mercado Pago token → cron makes no Mercado Pago re
 P3 = User2(555093, 'Ina', 'ina'); ev = P3.msg('/start'); ev, ans = P3.cb('px')
 check('no Mercado Pago token → Pix unavailable screen', last_screen(ev) and 'Pix is currently unavailable' in last_screen(ev)['body']['text'], last_screen(ev))
 
+# ───── license API × community group: the key's owner must still be in the group (setting group_validate, default on)
+MH = 'c' * 64; KH = {'X-API-Key': 'tk_local'}
+def vtok(tok, uid): sql(f"INSERT OR REPLACE INTO tokens (token,product_id,product_name,telegram_user_id,duration_days,created_at,expires_at,status) VALUES ('{tok}','liveira_access','Liveira Access',{uid},3,'2026-01-01T00:00:00Z','2099-01-01T00:00:00Z','active')"); sql(f"DELETE FROM token_machines WHERE token='{tok}'")
+def vval(tok, mid=MH): s_, body, _ = req('POST', '/v1/validate', {'token': tok, 'machine_id': mid}, KH); return s_, json.loads(body)
+def vget(tok): s_, body, _ = req('GET', f'/v1/token/{tok}', None, KH); return s_, json.loads(body)
+def vcache(uid): return sql(f"SELECT member, expires_at FROM group_members WHERE chat_id={GRP} AND user_id={uid}")
+s_, body, h = req('POST', '/admin/api/login', {'password': 'pw_local'}, {'X-Requested-With': 'liveira-admin'}); AHV = {'Cookie': h.get('Set-Cookie').split(';')[0], 'X-Requested-With': 'liveira-admin'}
+s_, body, _ = req('GET', '/admin/api/settings', None, AHV); check('settings: group_validate defaults to on', json.loads(body)['settings'].get('group_validate') == '1', body[:200])
+_prev = json.loads(req('GET', '/admin/api/settings', None, AHV)[1])['settings']; V1, V2, V3, V4, V5 = 555301, 555302, 555303, 555304, 555305
+for i, u in enumerate((V1, V2, V3, V4, V5), 1): vtok(f'vt{i}', u)
+vtok('vtnull', 'NULL')
+req('PUT', '/admin/api/settings', {'group_chat_id': str(GRP), 'group_invite_link': INVITE, 'group_gate': '1', 'group_validate': '1'}, AHV)
+member(V1, 'member'); member(V2, 'left')
+m = mark(); st, d = vval('vt1'); ev = since(m)
+check('validate: owner in the group → valid, one getChatMember(group, owner)', st == 200 and d['valid'] is True and d['status'] == 'active' and len(gcm(ev)) == 1 and gcm(ev)[0]['body'] == {'chat_id': GRP, 'user_id': V1}, (st, d, gcm(ev)))
+m = mark(); st, d = vval('vt1'); ev = since(m)
+check('validate again → served from the 10 min cache (no Telegram call)', st == 200 and d['valid'] is True and not gcm(ev) and vcache(V1)[0]['member'] == 1, (st, d))
+check('GET /v1/token also valid for a member (cached)', vget('vt1')[1]['valid'] is True)
+m = mark(); st, d = vval('vt2'); ev = since(m)
+check('validate: owner NOT in the group → 403 {valid:false, status/error/reason: not_in_group, invite_link}', st == 403 and d['valid'] is False and d['status'] == 'not_in_group' and d['error'] == 'not_in_group' and d['reason'] == 'not_in_group'
+      and d['invite_link'] == INVITE and 'token' in d and len(gcm(ev)) == 1, (st, d))
+check('not_in_group: machine NOT bound, negative result cached ~30 s', not sql("SELECT 1 FROM token_machines WHERE token='vt2'") and (r := vcache(V2)) and r[0]['member'] == 0 and r[0]['expires_at'] - now_ms() <= 31000, vcache(V2))
+st, d = vget('vt2'); check('GET /v1/token for a non-member → valid:false, status not_in_group', st == 200 and d['valid'] is False and d['status'] == 'not_in_group', (st, d))
+member(V2, 'member'); sql(f"DELETE FROM group_members WHERE user_id={V2}")
+st, d = vval('vt2'); check('owner rejoins → valid again (and binds the machine)', st == 200 and d['valid'] is True and sql("SELECT machine_id FROM token_machines WHERE token='vt2'"), (st, d))
+# the user leaves: the group's chat_member update drops the cache → next validation is rejected at once
+member(V1, 'left')
+sql(f"DELETE FROM group_members WHERE user_id={V1}")  # what the chat_member "left" update does (src/group.js onChatMemberUpdate)
+st, d = vval('vt1'); check('user redeemed, then LEFT the group → same key now rejected (not_in_group)', st == 403 and d['status'] == 'not_in_group', (st, d))
+member(V3, 'restricted', True); st, d = vval('vt3'); check('restricted + is_member → valid', st == 200 and d['valid'] is True, (st, d))
+member(V4, 'restricted', False); st, d = vval('vt4'); check('restricted, not a member → not_in_group', st == 403 and d['status'] == 'not_in_group', (st, d))
+member(V5, 'administrator'); st, d = vval('vt5'); check('administrator → valid', st == 200 and d['valid'] is True, (st, d))
+# expired / unknown tokens are reported as before, without asking Telegram
+sql("UPDATE tokens SET expires_at='2020-01-01T00:00:00Z' WHERE token='vt4'"); m = mark(); st, d = vval('vt4'); check('expired key keeps status "expired" (no group lookup)', st == 200 and d['status'] == 'expired' and not gcm(since(m)), (st, d))
+st, d = vval('nope'); check('unknown key keeps status "not_found"', st == 200 and d['status'] == 'not_found', (st, d))
+m = mark(); st, d = vval('vtnull'); check('key without an owner (manual) → valid, no group lookup', st == 200 and d['valid'] is True and not gcm(since(m)), (st, d))
+m = mark(); st, d = vval('tokA', 'a' * 64); check('admin-owned key (not in the group) → valid, no group lookup', st == 200 and d['valid'] is True and not gcm(since(m)), (st, d))
+# fail-open: Telegram answers 500 → valid, nothing cached
+vtok('vt6', 555306); member(555306, 'left'); fpost('/_tg/mode/member/500'); m = mark(); st, d = vval('vt6'); fpost('/_tg/mode/member/ok')
+check('Telegram 500 → fail-open (valid), not cached', st == 200 and d['valid'] is True and len(gcm(since(m))) == 1 and not vcache(555306), (st, d, vcache(555306)))
+# fail-open: Telegram too slow (> 3 s)
+vtok('vt7', 555307); member(555307, 'left'); fpost('/_tg/mode/member/slow'); t0 = time.time(); st, d = vval('vt7'); dt = time.time() - t0; fpost('/_tg/mode/member/ok')
+check('Telegram too slow → fail-open after ~3 s (valid)', st == 200 and d['valid'] is True and 2.5 < dt < 5.5, (st, d, dt))
+time.sleep(4)
+# toggle off → only the purchase/redeem gate applies
+vtok('vt8', 555308); member(555308, 'left'); req('PUT', '/admin/api/settings', {'group_validate': '0'}, AHV)
+m = mark(); st, d = vval('vt8'); check('group_validate=0 → non-member key valid, no Telegram call', st == 200 and d['valid'] is True and not gcm(since(m)), (st, d))
+req('PUT', '/admin/api/settings', {'group_validate': '1'}, AHV)
+vtok('vt9', 555309); member(555309, 'left'); req('PUT', '/admin/api/settings', {'group_gate': '0'}, AHV)
+m = mark(); st, d = vval('vt9'); check('group_gate=0 (group not required) → key valid, no Telegram call', st == 200 and d['valid'] is True and not gcm(since(m)), (st, d))
+req('PUT', '/admin/api/settings', {'group_gate': '1', 'group_chat_id': ''}, AHV)
+vtok('vt10', 555310); member(555310, 'left'); m = mark(); st, d = vval('vt10'); check('no group configured → key valid, no Telegram call', st == 200 and d['valid'] is True and not gcm(since(m)), (st, d))
+req('PUT', '/admin/api/settings', {'group_chat_id': _prev['group_chat_id'], 'group_invite_link': _prev['group_invite_link'], 'group_gate': _prev['group_gate'], 'group_validate': _prev['group_validate']}, AHV)
+
 ans_all = [e for e in logs() if e.get('tg') == 'answerCallbackQuery']
 ids = [e['body']['callback_query_id'] for e in ans_all]
 check('every callback query answered exactly once (whole run)', len(ids) == len(set(ids)) and len(ids) == next(qid) - 1, (len(ids), len(set(ids))))

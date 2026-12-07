@@ -109,6 +109,9 @@ export const SETTING_DEFAULTS = {
   group_title: "",
   group_gate: "1",
   feed_purchases: "1",
+  // group_validate: the license API (/v1/validate, /v1/token/…) also requires the key's owner to still be in the group
+  // (src/group.js licenseOwnerInGroup); "0" = only the purchase/redeem gate applies.
+  group_validate: "1",
   // Free trial (src/freetrial.js): one free claim per Telegram account, ever (table free_claims, migration 0013).
   // free_trial_products: comma-separated product ids ("" = every active product with a price).
   free_trial_enabled: "1",
@@ -146,6 +149,7 @@ export const EDITABLE_SETTINGS = [
   "group_chat_id",
   "group_invite_link",
   "group_gate",
+  "group_validate",
   "feed_purchases",
   "free_trial_enabled",
   "free_trial_days",

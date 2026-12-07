@@ -1214,7 +1214,7 @@ async function putSettings({ request, env, settings, actor }) {
         }
       }
       v = ids.join(",");
-    } else if (k === "maintenance_mode" || k === "crypto_topup_enabled" || k === "binance_enabled" || k === "nowpayments_enabled" || k === "stripe_enabled" || k === "pix_enabled" || k === "group_gate" || k === "feed_purchases" || k === "free_trial_enabled") {
+    } else if (k === "maintenance_mode" || k === "crypto_topup_enabled" || k === "binance_enabled" || k === "nowpayments_enabled" || k === "stripe_enabled" || k === "pix_enabled" || k === "group_gate" || k === "group_validate" || k === "feed_purchases" || k === "free_trial_enabled") {
       v = b[k] === true || b[k] === "1" || b[k] === 1 ? "1" : "0";
     } else {
       v = String(b[k]).replace(/\r\n/g, "\n");

@@ -34,7 +34,7 @@ MP_DOC = {'transaction_amount', 'description', 'payment_method_id', 'external_re
 # Telegram groups: getChatMember / getChat; membership per (chat, user) — default 'left' (never joined)
 GROUPS = {'-1001234567890': {'title': 'Liveira Test Group', 'type': 'supergroup'}, '-1009876543210': {'title': 'Liveira Test Group', 'type': 'supergroup'}}
 MEMBERS = {}  # (chat, user) -> {'status': ..., 'is_member': ...}
-TG_MODE = {'member': 'ok', 'groupsend': 'ok'}  # member: ok | 500 | notfound ; groupsend: ok | 403
+TG_MODE = {'member': 'ok', 'groupsend': 'ok'}  # member: ok | 500 | notfound | slow ; groupsend: ok | 403
 MIGRATED = {}  # old chat id -> new chat id (basic group upgraded to supergroup)
 ALLOWED_TAGS = {'b','strong','i','em','u','ins','s','strike','del','span','tg-spoiler','a','tg-emoji','tg-time','code','pre','blockquote'}
 BTN_ACTIONS = {'url','callback_data','web_app','login_url','switch_inline_query','switch_inline_query_current_chat','switch_inline_query_chosen_chat','copy_text','callback_game','pay','disabled'}
@@ -340,6 +340,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send({'ok': False, 'error_code': 400, 'description': 'Bad Request: group chat was upgraded to a supergroup chat', 'parameters': {'migrate_to_chat_id': MIGRATED[cid]}}, 400)
             if method == 'getChatMember':
                 if not isinstance(d.get('user_id'), int): log({'violation': ['getChatMember user_id not int'], 'method': method, 'body': d})
+                if TG_MODE['member'] == 'slow': time.sleep(6)  # slower than the license API's 3 s limit
                 if TG_MODE['member'] == '500':
                     entry['error'] = '500'; log(entry); return self._send({'ok': False, 'error_code': 500, 'description': 'Internal Server Error'}, 500)
                 if cid not in GROUPS:
