@@ -1,5 +1,15 @@
 # Deploy notes (owner)
 
+## 2026-12-07 — Validação da chave também checa o grupo — NÃO PUBLICADO
+
+`POST /v1/validate` e `GET /v1/token/<chave>` (src/index.js `lookupToken`) agora confirmam, via `getChatMember` (src/group.js
+`licenseOwnerInGroup`, mesmo cache de 10 min / 30 s e mesma regra de admin da trava do grupo), que o dono da chave
+(`tokens.telegram_user_id`) continua no grupo. Fora do grupo → `valid:false`, `status/error/reason: "not_in_group"`
+(HTTP 403 no `/v1/validate`, 200 no GET) e a máquina NÃO é vinculada. Libera (fail-open) se o Telegram der erro ou demorar
+mais de 3 s. Chave sem dono (telegram_user_id nulo) e admins nunca são bloqueados. Só vale com grupo configurado e
+"Exigir participação" ligado. Painel → Configurações → Grupo: checkbox novo (`group_validate`, padrão ligado).
+Sem migração. Publicar: `npx wrangler deploy`. Reverter: desmarcar o checkbox (ou `npx wrangler rollback`).
+
 ## 2026-10-06 — Idioma por usuário (pt / en) + teste grátis de 1 dia — NÃO PUBLICADO
 
 Código: `src/i18n.js` (dicionário pt/en, `t(lang, chave, vars)`), `src/freetrial.js` (teste grátis + cron do lembrete),

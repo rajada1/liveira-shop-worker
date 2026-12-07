@@ -128,6 +128,38 @@ export async function canUseShop(env, s, userId, opts = {}) {
   return member;
 }
 
+/** Max wait for the live Telegram check made by the license API; slower than this → fail-open. */
+export const VALIDATE_TIMEOUT_MS = 3000;
+
+/**
+ * License API (/v1/validate, /v1/token/…): is the key's owner still allowed? Same rules, cache (10 min in the group /
+ * 30 s out) and admin exemption as the shop gate, plus the setting group_validate (default on).
+ * true when: no group configured, gate off, group_validate off, no owner on the key, admin, or in the group.
+ * Fail-open: any Telegram/D1 error or a Telegram answer slower than VALIDATE_TIMEOUT_MS → true (not cached).
+ */
+export async function licenseOwnerInGroup(env, s, ownerId, isAdminFn, timeoutMs = VALIDATE_TIMEOUT_MS) {
+  if (String(s?.group_validate ?? "1") !== "1") return true;
+  if (ownerId === null || ownerId === undefined || !Number.isSafeInteger(Number(ownerId)) || Number(ownerId) <= 0) return true;
+  let timer;
+  try {
+    const admin = typeof isAdminFn === "function" ? !!isAdminFn(env, ownerId) : false;
+    return await Promise.race([
+      canUseShop(env, s, Number(ownerId), { admin }),
+      new Promise((resolve) => {
+        timer = setTimeout(() => {
+          console.error("license check: group lookup timed out, letting the key through");
+          resolve(true);
+        }, timeoutMs);
+      }),
+    ]);
+  } catch (err) {
+    console.error("license check: group lookup failed, letting the key through", err?.message || err);
+    return true;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** chat_member update for the configured group: joined → cache "member", left/kicked → drop the cache row. */
 export async function onChatMemberUpdate(env, s, upd) {
   const cfg = groupConfig(s);

@@ -830,6 +830,7 @@
       var gLink = el("input", { value: s.group_invite_link || "", maxlength: 120, placeholder: "https://t.me/+AbCdEf123" });
       var gGate = el("input", { type: "checkbox", checked: s.group_gate === "1" });
       var gFeed = el("input", { type: "checkbox", checked: s.feed_purchases === "1" });
+      var gVal = el("input", { type: "checkbox", checked: s.group_validate !== "0" });
       var gBox = el("div", { class: "f" });
       function showGroup(r) {
         if (!r.ok) {
@@ -855,12 +856,13 @@
         field("ID do grupo (número negativo, ex.: -1001234567890) — vazio = desligado", gId),
         field("Link de convite (botão \"👥 Entrar no grupo\" / \"👥 Join the group\")", gLink),
         el("label", { class: "chk" }, gGate, "Exigir participação no grupo para usar o bot (admins nunca são bloqueados)"),
+        el("label", { class: "chk" }, gVal, "Também checar na validação da chave: se o dono da chave saiu do grupo, o programa não deixa usar (status not_in_group; se o Telegram falhar, libera)"),
         el("label", { class: "chk" }, gFeed, "Postar \"🛍 New purchase!\" no grupo a cada compra"),
         el("div", { class: "muted small f" }, "Adicione o bot ao grupo como ADMINISTRADOR (o Telegram só garante a consulta de participantes para admins). Quem não está no grupo vê o convite com \"👥 Join the group\" e \"✅ I've joined\"; a consulta fica em cache por 10 min (30 s para quem ainda não entrou). Se o Telegram falhar, o acesso é liberado para não travar vendas. O aviso de compra mostra só o produto, o plano, o ID do comprador mascarado (ex.: 555***02) e o total de compras — nunca a chave, o preço, o saldo, o @usuário ou IDs de pagamento. Depois de configurar, use \"Reconfigurar webhook\" abaixo para o bot receber entradas/saídas do grupo na hora."),
         el("div", { class: "row f" }, gTest), gBox, gSave);
       gform.addEventListener("submit", function (e) {
         e.preventDefault(); gSave.disabled = true;
-        api("PUT", "/settings", { group_chat_id: gId.value, group_invite_link: gLink.value, group_gate: gGate.checked ? "1" : "0", feed_purchases: gFeed.checked ? "1" : "0" })
+        api("PUT", "/settings", { group_chat_id: gId.value, group_invite_link: gLink.value, group_gate: gGate.checked ? "1" : "0", feed_purchases: gFeed.checked ? "1" : "0", group_validate: gVal.checked ? "1" : "0" })
           .then(function (r) { toast(r.changed.length ? "Salvo (" + r.changed.length + " alteração(ões))" : "Nada alterado", "ok"); gSave.disabled = false; router(); },
             function (e2) { toast(e2.message, "bad"); gSave.disabled = false; });
       });

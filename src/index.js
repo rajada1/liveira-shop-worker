@@ -10,8 +10,9 @@
  * - Cron (every minute): re-check pending Binance Pay claims (src/binance.js), NOWPayments payments and Stripe sessions;
  *   free trial "ended" reminders (src/freetrial.js)
  */
-import { CORS_HEADERS, json } from "./util.js";
-import { handleTelegramUpdate } from "./bot.js";
+import { CORS_HEADERS, json, getSettings } from "./util.js";
+import { handleTelegramUpdate, isAdmin } from "./bot.js";
+import { licenseOwnerInGroup, groupConfig } from "./group.js";
 import { handleAdmin } from "./admin.js";
 import { handleOxapayCallback } from "./oxapay.js";
 import { binanceCron } from "./binance.js";
@@ -55,7 +56,7 @@ async function lookupToken(env, token) {
   token = (token || "").trim();
   if (!token) return { valid: false, status: "not_found" };
   const row = await env.DB.prepare(
-    `SELECT token, product_id, product_name, duration_days, created_at, expires_at, status
+    `SELECT token, product_id, product_name, duration_days, created_at, expires_at, status, telegram_user_id
      FROM tokens WHERE token = ?`
   )
     .bind(token)
@@ -63,6 +64,13 @@ async function lookupToken(env, token) {
   if (!row) return { valid: false, status: "not_found" };
   const expired = isExpired(row.expires_at) || row.status !== "active";
   if (expired) return rowPayload(row, false, "expired");
+  // The key's owner must still be in the community group (setting group_validate; fail-open on Telegram errors).
+  if (row.telegram_user_id !== null && row.telegram_user_id !== undefined) {
+    const s = await getSettings(env);
+    if (groupConfig(s).chatId !== null && !(await licenseOwnerInGroup(env, s, row.telegram_user_id, isAdmin))) {
+      return { ...rowPayload(row, false, "not_in_group"), error: "not_in_group", reason: "not_in_group", invite_link: groupConfig(s).inviteLink };
+    }
+  }
   return rowPayload(row, true, "active");
 }
 
@@ -74,7 +82,7 @@ async function validateWithMachine(env, token, machineId) {
   const id = String(machineId || "").trim().toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(id)) return json({ valid: false, error: "machine_required" }, 400);
   const result = await lookupToken(env, token);
-  if (!result.valid) return json(result);
+  if (!result.valid) return json(result, result.status === "not_in_group" ? 403 : 200);
   const bound = await env.DB.prepare("SELECT machine_id FROM token_machines WHERE token = ?")
     .bind(result.token)
     .first();
